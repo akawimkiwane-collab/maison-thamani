@@ -1,0 +1,67 @@
+---
+interface Props {
+  title?: string;
+}
+
+const { title = 'Administration — Maison Thamani' } = Astro.props;
+---
+
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Italiana&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div class="admin-shell">
+      <aside class="admin-sidebar" aria-label="Navigation administrateur">
+        <div>
+          <a class="admin-brand" href="/admin">Maison<br />Thamani</a>
+          <p class="admin-label">Administration</p>
+
+          <nav class="admin-nav">
+            <a class="admin-nav-link active" href="/admin" aria-current="page">Aperçu</a>
+            <a class="admin-nav-link" href="/admin/commandes">Commandes</a>
+            <a class="admin-nav-link" href="/admin/catalogue">Catalogue</a>
+            <a class="admin-nav-link" href="/admin/parametres">Paramètres</a>
+          </nav>
+        </div>
+
+        <a class="admin-logout" href="/">Déconnexion <span aria-hidden="true">↗</span></a>
+      </aside>
+
+      <main class="admin-main">
+        <slot />
+      </main>
+    </div>
+  </body>
+</html>
+
+<style>
+  :global(*) { box-sizing: border-box; }
+  :global(body) { margin: 0; background: #f6f6f4; color: #171717; font-family: 'DM Mono', monospace; }
+  :global(a) { color: inherit; text-decoration: none; }
+  .admin-shell { min-height: 100vh; display: flex; }
+  .admin-sidebar { width: 248px; min-height: 100vh; padding: 36px 28px 28px; background: #171717; color: #f6f6f4; display: flex; flex-direction: column; justify-content: space-between; position: fixed; inset: 0 auto 0 0; }
+  .admin-brand { display: block; font: 2rem/0.88 'Italiana', serif; letter-spacing: -0.04em; }
+  .admin-label { margin: 52px 0 20px; color: #868686; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; }
+  .admin-nav { display: grid; gap: 3px; }
+  .admin-nav-link { padding: 13px 12px; border-left: 1px solid transparent; color: #999; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; transition: color 180ms ease, border-color 180ms ease, background 180ms ease; }
+  .admin-nav-link:hover, .admin-nav-link.active { border-color: #f6f6f4; background: #252525; color: #f6f6f4; }
+  .admin-logout { display: flex; justify-content: space-between; padding-top: 20px; border-top: 1px solid #393939; color: #999; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .admin-logout:hover { color: #f6f6f4; }
+  .admin-main { width: calc(100% - 248px); min-height: 100vh; margin-left: 248px; padding: 64px clamp(24px, 6vw, 96px); }
+  @media (max-width: 720px) {
+    .admin-sidebar { width: 100%; min-height: auto; height: 72px; padding: 18px 20px; flex-direction: row; align-items: center; position: relative; }
+    .admin-brand { font-size: 1.45rem; }
+    .admin-label, .admin-logout { display: none; }
+    .admin-nav { display: flex; gap: 4px; overflow-x: auto; }
+    .admin-nav-link { padding: 10px 8px; font-size: 8px; white-space: nowrap; }
+    .admin-main { width: 100%; margin-left: 0; padding: 40px 20px; }
+  }
+</style>

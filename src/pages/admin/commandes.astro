@@ -1,0 +1,171 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { createClient } from '@supabase/supabase-js';
+
+const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+const supabaseServiceKey = import.meta.env.SUPABASE_SERVICE_KEY;
+const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+
+const allowedStatuses = ['pending', 'paid', 'shipped', 'cancelled'];
+let updateError = '';
+
+if (Astro.request.method === 'POST') {
+  const formData = await Astro.request.formData();
+  const orderId = String(formData.get('orderId') ?? '');
+  const orderStatus = String(formData.get('orderStatus') ?? '');
+
+  if (!orderId || !allowedStatuses.includes(orderStatus)) {
+    updateError = 'Les informations de mise à jour sont invalides.';
+  } else {
+    const { error } = await supabase
+      .from('orders')
+      .update({ order_status: orderStatus })
+      .eq('id', orderId);
+
+    if (error) {
+      updateError = 'La mise à jour de la commande a échoué.';
+    } else {
+      return Astro.redirect('/admin/commandes?updated=1');
+    }
+  }
+}
+
+const { data: orders, error: ordersError } = await supabase
+  .from('orders')
+  .select('id, order_number, created_at, customer_name, customer_email, total_amount, shipping_method, payment_method, order_status')
+  .order('created_at', { ascending: false });
+
+if (ordersError) throw new Error(`Impossible de charger les commandes : ${ordersError.message}`);
+
+const formatDate = (date) => new Intl.DateTimeFormat('fr-FR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+}).format(new Date(date));
+
+const formatPrice = (price) => `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(price) || 0)} €`;
+
+const statusLabels = {
+  pending: 'En attente',
+  paid: 'Payée',
+  shipped: 'Expédiée',
+  cancelled: 'Annulée',
+};
+
+const shippingLabels = {
+  click_collect_moroni: 'Click & collect — Moroni',
+  delivery_comoros: 'Livraison — Comores',
+  delivery_france: 'Livraison — France',
+};
+
+const paymentLabels = {
+  mvola_manual: 'MVola',
+  card: 'Carte bancaire',
+};
+
+const wasUpdated = Astro.url.searchParams.get('updated') === '1';
+---
+
+<AdminLayout title="Commandes — Maison Thamani">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">Administration / Activité</p>
+      <h1>Commandes.</h1>
+      <p class="intro">Suivez et gérez les commandes de votre maison.</p>
+    </div>
+    <span class="order-count">{orders?.length ?? 0} commande{(orders?.length ?? 0) > 1 ? 's' : ''}</span>
+  </header>
+
+  {wasUpdated && <p class="feedback success" role="status">La commande a été mise à jour.</p>}
+  {updateError && <p class="feedback error" role="alert">{updateError}</p>}
+
+  <section class="orders-section" aria-labelledby="orders-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Toutes les ventes</p>
+        <h2 id="orders-title">Historique des commandes</h2>
+      </div>
+    </div>
+
+    <div class="orders-table-wrapper">
+      <table class="orders-table">
+        <thead>
+          <tr>
+            <th>N° commande</th>
+            <th>Date</th>
+            <th>Client</th>
+            <th>Livraison</th>
+            <th>Paiement</th>
+            <th>Total</th>
+            <th>Statut</th>
+          </tr>
+        </thead>
+        <tbody>
+          {orders?.map((order) => (
+            <tr>
+              <td class="order-number">{order.order_number}</td>
+              <td>{formatDate(order.created_at)}</td>
+              <td>
+                <span class="client-name">{order.customer_name}</span>
+                <small class="client-email">{order.customer_email}</small>
+              </td>
+              <td>{shippingLabels[order.shipping_method] ?? order.shipping_method ?? '—'}</td>
+              <td>{paymentLabels[order.payment_method] ?? order.payment_method ?? '—'}</td>
+              <td class="total">{formatPrice(order.total_amount)}</td>
+              <td>
+                <form method="POST" class="status-form">
+                  <input type="hidden" name="orderId" value={order.id} />
+                  <select name="orderStatus" aria-label={`Statut de ${order.order_number}`}>
+                    {allowedStatuses.map((status) => (
+                      <option value={status} selected={order.order_status === status}>
+                        {statusLabels[status]}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="submit">Enregistrer</button>
+                </form>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</AdminLayout>
+
+<style>
+  .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding-bottom: 60px; border-bottom: 1px solid #dededb; }
+  .eyebrow { margin: 0 0 18px; color: #898985; font-size: 9px; letter-spacing: .16em; text-transform: uppercase; }
+  h1, h2 { margin: 0; font-family: 'Italiana', serif; font-weight: 400; letter-spacing: -.04em; }
+  h1 { font-size: clamp(3.5rem, 7vw, 6.8rem); line-height: .85; }
+  h2 { font-size: clamp(2.2rem, 4vw, 3.7rem); line-height: .9; }
+  .intro { margin: 26px 0 0; color: #777773; font-size: 11px; }
+  .order-count { color: #777773; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
+  .feedback { margin: 28px 0 -20px; padding: 14px 16px; border: 1px solid; font-size: 10px; }
+  .feedback.success { border-color: #b7cdb1; color: #4d6849; background: #edf4eb; }
+  .feedback.error { border-color: #d9aaa5; color: #8c332b; background: #f9eeec; }
+  .orders-section { margin-top: 68px; }
+  .section-heading { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 24px; }
+  .section-heading .eyebrow { margin-bottom: 12px; }
+  .orders-table-wrapper { overflow-x: auto; border-top: 1px solid #171717; }
+  .orders-table { width: 100%; min-width: 1080px; border-collapse: collapse; text-align: left; font-size: 10px; }
+  th { padding: 18px 12px; color: #898985; font-size: 8px; font-weight: 400; letter-spacing: .12em; text-transform: uppercase; }
+  td { padding: 18px 12px; border-top: 1px solid #dededb; vertical-align: middle; }
+  .order-number { color: #777773; font-size: 9px; white-space: nowrap; }
+  .client-name { display: block; font-family: 'Italiana', serif; font-size: 1.25rem; }
+  .client-email { display: block; margin-top: 5px; color: #999995; font-size: 8px; }
+  .total { white-space: nowrap; }
+  .status-form { display: flex; align-items: center; gap: 8px; }
+  select, button { border: 1px solid #c9c9c5; background: #f6f6f4; color: #171717; font: 9px 'DM Mono', monospace; }
+  select { min-width: 110px; padding: 8px; }
+  button { padding: 8px 10px; cursor: pointer; text-transform: uppercase; }
+  button:hover { border-color: #171717; background: #171717; color: #f6f6f4; }
+  @media (max-width: 720px) {
+    .page-header { align-items: flex-start; flex-direction: column; padding-bottom: 40px; }
+    .orders-section { margin-top: 48px; }
+  }
+</style>

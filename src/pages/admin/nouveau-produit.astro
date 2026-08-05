@@ -1,0 +1,170 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { createClient } from '@supabase/supabase-js';
+
+const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+const supabaseServiceKey = import.meta.env.SUPABASE_SERVICE_KEY;
+const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+
+const allowedStatuses = ['published', 'draft'];
+let errorMessage = '';
+
+if (Astro.request.method === 'POST') {
+  const formData = await Astro.request.formData();
+  const name = String(formData.get('name') ?? '').trim();
+  const category = String(formData.get('category') ?? '').trim();
+  const slug = String(formData.get('slug') ?? '').trim();
+  const price = Number(formData.get('price'));
+  const stock = Number(formData.get('stock'));
+  const mainImageUrl = String(formData.get('main_image_url') ?? '').trim();
+  const status = String(formData.get('status') ?? 'draft');
+
+  if (!name || !category || !slug || !Number.isFinite(price) || price < 0 || !Number.isInteger(stock) || stock < 0 || !allowedStatuses.includes(status)) {
+    errorMessage = 'Veuillez vérifier les informations saisies.';
+  } else {
+    const { error } = await supabase.from('products').insert({
+      name,
+      category,
+      slug,
+      price,
+      stock,
+      main_image_url: mainImageUrl || null,
+      status,
+    });
+
+    if (error) {
+      console.error("🔥 ERREUR SUPABASE :", error); // <-- La ligne magique
+      errorMessage = error.code === '23505'
+        ? 'Ce slug existe déjà. Choisissez une autre adresse.'
+        : 'Impossible d’ajouter ce produit au catalogue.';
+    } else {
+         }
+  }
+}
+---
+
+<AdminLayout title="Nouveau produit — Maison Thamani">
+  <main class="product-page">
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">Administration / Catalogue</p>
+        <h1>Nouvelle<br /><em>pièce.</em></h1>
+        <p class="intro">Ajoutez une création à la collection Maison Thamani.</p>
+      </div>
+    </header>
+
+    <section class="form-section" aria-labelledby="form-title">
+      <div class="section-heading">
+        <p class="eyebrow" id="form-title">Informations produit</p>
+      </div>
+
+      {errorMessage && <p class="feedback error" role="alert">{errorMessage}</p>}
+
+      <form method="POST" class="product-form">
+        <label class="full-width" for="name">
+          Nom du produit
+          <input id="name" name="name" type="text" required value={Astro.url.searchParams.get('name') ?? ''} />
+        </label>
+
+        <label for="category">
+          Catégorie
+          <select id="category" name="category" required>
+            <option value="" disabled selected>Choisir une catégorie</option>
+            <option value="Par dessus">Par dessus</option>
+            <option value="">Bas</option>
+            <option value="Accessoires">Accessoires</option>
+          </select>
+        </label>
+
+        <label for="slug">
+          Slug
+          <input id="slug" name="slug" type="text" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="nom-de-la-piece" />
+        </label>
+
+        <label for="price">
+          Prix (€)
+          <input id="price" name="price" type="number" min="0" step="0.01" required />
+        </label>
+
+        <label for="stock">
+          Stock initial
+          <input id="stock" name="stock" type="number" min="0" step="1" value="1" required />
+        </label>
+
+        <label class="full-width" for="main_image_url">
+          URL de l’image
+          <input id="main_image_url" name="main_image_url" type="url" placeholder="https://..." />
+        </label>
+
+        <label for="status">
+          Statut
+          <select id="status" name="status" required>
+            <option value="published">Publié</option>
+            <option value="draft" selected>Brouillon</option>
+          </select>
+        </label>
+
+        <div class="form-actions full-width">
+          <a class="cancel-link" href="/admin/catalogue">Annuler</a>
+          <button type="submit">Ajouter au catalogue <span aria-hidden="true">↗</span></button>
+        </div>
+      </form>
+    </section>
+  </main>
+</AdminLayout>
+
+<script>
+  const nameInput = document.querySelector('#name');
+  const slugInput = document.querySelector('#slug');
+  let slugWasEdited = false;
+
+  slugInput?.addEventListener('input', () => {
+    slugWasEdited = true;
+  });
+
+  nameInput?.addEventListener('input', () => {
+    if (!slugInput || slugWasEdited) return;
+    const nameInputElement = nameInput as HTMLInputElement;
+    const slugInputElement = slugInput as HTMLInputElement;
+    slugInputElement.value = nameInputElement.value
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  });
+</script>
+
+<style>
+  .product-page { max-width: 980px; }
+  .page-header { padding-bottom: 60px; border-bottom: 1px solid #dededb; }
+  .eyebrow { margin: 0 0 18px; color: #898985; font-size: 9px; letter-spacing: .16em; text-transform: uppercase; }
+  h1 { margin: 0; font: 400 clamp(3.5rem, 7vw, 6.8rem)/.82 'Italiana', serif; letter-spacing: -.05em; }
+  h1 em { font-style: italic; }
+  .intro { margin: 26px 0 0; color: #777773; font-size: 11px; }
+  .form-section { max-width: 720px; margin-top: 68px; }
+  .section-heading { margin-bottom: 28px; }
+  .section-heading .eyebrow { margin-bottom: 0; }
+  .feedback { margin: 0 0 28px; padding: 14px 16px; border: 1px solid; font-size: 10px; }
+  .feedback.error { border-color: #d9aaa5; background: #f9eeec; color: #8c332b; }
+  .product-form { display: grid; grid-template-columns: 1fr 1fr; gap: 30px 24px; }
+  label { display: grid; gap: 10px; color: #777773; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+  input, select { width: 100%; border: 0; border-bottom: 1px solid #c9c9c5; outline: 0; background: transparent; padding: 12px 0; color: #171717; font: 13px 'DM Mono', monospace; }
+  input:focus, select:focus { border-color: #171717; }
+  .full-width { grid-column: 1 / -1; }
+  .form-actions { display: flex; align-items: center; justify-content: flex-end; gap: 24px; margin-top: 18px; padding-top: 28px; border-top: 1px solid #dededb; }
+  .cancel-link { color: #777773; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+  .cancel-link:hover { color: #171717; }
+  button { border: 1px solid #171717; background: #171717; color: #f6f6f4; padding: 16px 20px; cursor: pointer; font: 10px 'DM Mono', monospace; letter-spacing: .08em; text-transform: uppercase; }
+  button:hover { background: transparent; color: #171717; }
+  @media (max-width: 620px) {
+    .page-header { padding-bottom: 40px; }
+    .form-section { margin-top: 48px; }
+    .product-form { grid-template-columns: 1fr; }
+    .full-width { grid-column: auto; }
+    .form-actions { align-items: stretch; flex-direction: column-reverse; }
+    button { width: 100%; }
+  }
+</style>

@@ -1,0 +1,69 @@
+---
+const adminPassword = import.meta.env.ADMIN_PASSWORD;
+let hasError = false;
+
+if (Astro.request.method === 'POST') {
+  const formData = await Astro.request.formData();
+  const password = String(formData.get('password') ?? '');
+
+  if (adminPassword && password === adminPassword) {
+    Astro.cookies.set('admin_session', 'true', {
+      httpOnly: true,
+      secure: import.meta.env.PROD,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7,
+    });
+
+    return Astro.redirect('/admin');
+  }
+
+  hasError = true;
+}
+---
+
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Connexion — Maison Thamani</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Italiana&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <main class="login-page">
+      <section class="login-card" aria-labelledby="login-title">
+        <p class="eyebrow">Maison Thamani / Administration</p>
+        <h1 id="login-title">Bienvenue<br /><em>à nouveau.</em></h1>
+
+        {hasError && <p class="error-message" role="alert">Mot de passe incorrect.</p>}
+
+        <form method="POST" class="login-form">
+          <label for="password">Mot de passe</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required autofocus />
+          <button type="submit">Connexion <span aria-hidden="true">↗</span></button>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>
+
+<style>
+  :global(*) { box-sizing: border-box; }
+  :global(body) { margin: 0; background: #f6f6f4; color: #171717; font-family: 'DM Mono', monospace; }
+  .login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+  .login-card { width: min(100%, 520px); }
+  .eyebrow { margin: 0 0 26px; color: #898985; font-size: 9px; letter-spacing: .16em; text-transform: uppercase; }
+  h1 { margin: 0 0 56px; font: 400 clamp(3.8rem, 9vw, 7rem)/.82 'Italiana', serif; letter-spacing: -.05em; }
+  h1 em { font-style: italic; }
+  .login-form { display: grid; gap: 12px; }
+  label { color: #777773; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+  input { width: 100%; border: 0; border-bottom: 1px solid #bdbdb8; outline: 0; background: transparent; padding: 13px 0; color: #171717; font: 14px 'DM Mono', monospace; }
+  input:focus { border-color: #171717; }
+  button { margin-top: 28px; border: 1px solid #171717; background: #171717; color: #f6f6f4; padding: 16px; cursor: pointer; font: 10px 'DM Mono', monospace; letter-spacing: .12em; text-transform: uppercase; }
+  button:hover { background: transparent; color: #171717; }
+  .error-message { margin: 0 0 24px; border: 1px solid #d9aaa5; background: #f9eeec; color: #8c332b; padding: 13px 15px; font-size: 10px; }
+</style>

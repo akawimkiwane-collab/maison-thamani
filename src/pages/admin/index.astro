@@ -1,0 +1,147 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { createClient } from '@supabase/supabase-js';
+
+const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+const supabaseServiceKey = import.meta.env.SUPABASE_SERVICE_KEY;
+const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+
+const currentDate = new Date();
+const monthStart = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1).toISOString();
+const formatDate = (date) => new Intl.DateTimeFormat('fr-FR').format(new Date(date));
+const formatPrice = (price) => `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(price) || 0)} €`;
+
+const [monthResult, pendingResult, totalResult, recentResult] = await Promise.all([
+  supabase.from('orders').select('total_amount').gte('created_at', monthStart),
+  supabase.from('orders').select('id', { count: 'exact', head: true }).eq('order_status', 'pending'),
+  supabase.from('orders').select('id', { count: 'exact', head: true }),
+  supabase
+    .from('orders')
+    .select('order_number, created_at, customer_name, total_amount, order_status')
+    .order('created_at', { ascending: false })
+    .limit(5),
+]);
+
+const queryError = monthResult.error || pendingResult.error || totalResult.error || recentResult.error;
+if (queryError) throw new Error(`Impossible de charger le dashboard : ${queryError.message}`);
+
+const monthlyRevenue = (monthResult.data ?? []).reduce(
+  (total, order) => total + (Number(order.total_amount) || 0),
+  0,
+);
+
+const stats = [
+  { label: 'Chiffre d’affaires du mois', value: formatPrice(monthlyRevenue), detail: 'Commandes enregistrées ce mois' },
+  { label: 'Commandes en attente', value: String(pendingResult.count ?? 0).padStart(2, '0'), detail: 'À traiter aujourd’hui' },
+  { label: 'Commandes au total', value: String(totalResult.count ?? 0).padStart(2, '0'), detail: 'Depuis l’ouverture de la maison' },
+];
+
+const statusLabels = {
+  pending: 'En attente',
+  paid: 'Payée',
+  shipped: 'Expédiée',
+};
+
+const orders = (recentResult.data ?? []).map((order) => ({
+  number: order.order_number,
+  date: formatDate(order.created_at),
+  client: order.customer_name,
+  total: formatPrice(order.total_amount),
+  status: statusLabels[order.order_status] ? order.order_status : 'pending',
+  label: statusLabels[order.order_status] ?? 'En attente',
+}));
+
+const todayLabel = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+}).format(currentDate);
+---
+
+<AdminLayout title="Aperçu — Maison Thamani">
+  <header class="dashboard-header">
+    <div>
+      <p class="eyebrow">{todayLabel}</p>
+      <h1>Bonjour, Maison.</h1>
+      <p class="intro">Voici un aperçu de l’activité de votre maison.</p>
+    </div>
+    <span class="status-indicator"><i></i> Boutique en ligne</span>
+  </header>
+
+  <section class="stats-grid" aria-label="Statistiques principales">
+    {stats.map((stat) => (
+      <article class="stat-card">
+        <p>{stat.label}</p>
+        <strong>{stat.value}</strong>
+        <small>{stat.detail}</small>
+      </article>
+    ))}
+  </section>
+
+  <section class="orders-section" aria-labelledby="orders-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Activité récente</p>
+        <h2 id="orders-title">Dernières commandes</h2>
+      </div>
+      <a href="/admin/orders" class="view-all">Voir toutes les commandes <span aria-hidden="true">↗</span></a>
+    </div>
+
+    <div class="orders-table-wrapper">
+      <table class="orders-table">
+        <thead>
+          <tr><th>N° commande</th><th>Date</th><th>Client</th><th>Total</th><th>Statut</th></tr>
+        </thead>
+        <tbody>
+          {orders.map((order) => (
+            <tr>
+              <td class="order-number">{order.number}</td>
+              <td>{order.date}</td>
+              <td class="client-name">{order.client}</td>
+              <td>{order.total}</td>
+              <td><span class={`badge badge-${order.status}`}>{order.label}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</AdminLayout>
+
+<style>
+  .dashboard-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding-bottom: 60px; border-bottom: 1px solid #dededb; }
+  .eyebrow { margin: 0 0 18px; color: #898985; font-size: 9px; letter-spacing: .16em; text-transform: uppercase; }
+  h1, h2 { margin: 0; font-family: 'Italiana', serif; font-weight: 400; letter-spacing: -.04em; }
+  h1 { font-size: clamp(3.5rem, 7vw, 6.8rem); line-height: .85; }
+  .intro { margin: 26px 0 0; color: #777773; font-size: 11px; }
+  .status-indicator { color: #777773; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+  .status-indicator i { display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: #788c6d; }
+  .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: 48px 0 84px; background: #dededb; border: 1px solid #dededb; }
+  .stat-card { min-height: 170px; padding: 25px; background: #f6f6f4; display: flex; flex-direction: column; }
+  .stat-card p { margin: 0 0 auto; color: #777773; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+  .stat-card strong { font: 2.6rem 'Italiana', serif; letter-spacing: -.04em; }
+  .stat-card small { margin-top: 12px; color: #999995; font-size: 9px; }
+  .section-heading { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 24px; }
+  .section-heading .eyebrow { margin-bottom: 12px; }
+  h2 { font-size: clamp(2.2rem, 4vw, 3.7rem); line-height: .9; }
+  .view-all { padding-bottom: 6px; border-bottom: 1px solid #171717; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
+  .orders-table-wrapper { overflow-x: auto; border-top: 1px solid #171717; }
+  .orders-table { width: 100%; min-width: 680px; border-collapse: collapse; text-align: left; font-size: 10px; }
+  th { padding: 18px 12px; color: #898985; font-size: 8px; font-weight: 400; letter-spacing: .12em; text-transform: uppercase; }
+  td { padding: 21px 12px; border-top: 1px solid #dededb; }
+  .order-number { color: #777773; font-size: 9px; }
+  .client-name { font-family: 'Italiana', serif; font-size: 1.25rem; }
+  .badge { display: inline-block; padding: 7px 9px; font-size: 8px; letter-spacing: .05em; text-transform: uppercase; }
+  .badge-paid { background: #e5eee3; color: #4d6849; }
+  .badge-pending { background: #f1eadc; color: #806b45; }
+  .badge-shipped { background: #e5e9ee; color: #53677c; }
+  @media (max-width: 720px) {
+    .dashboard-header { align-items: flex-start; flex-direction: column; padding-bottom: 40px; }
+    .stats-grid { grid-template-columns: 1fr; margin: 32px 0 56px; }
+    .stat-card { min-height: 145px; }
+    .section-heading { align-items: flex-start; flex-direction: column; gap: 24px; }
+  }
+</style>

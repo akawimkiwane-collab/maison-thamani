@@ -1,0 +1,153 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { createClient } from '@supabase/supabase-js';
+
+const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+const supabaseServiceKey = import.meta.env.SUPABASE_SERVICE_KEY;
+const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+
+const allowedStatuses = ['published', 'draft'];
+let updateError = '';
+
+if (Astro.request.method === 'POST') {
+  const formData = await Astro.request.formData();
+  const productId = String(formData.get('productId') ?? '');
+  const stock = Number(formData.get('stock'));
+  const status = String(formData.get('status') ?? '');
+
+  if (!productId || !Number.isInteger(stock) || stock < 0 || !allowedStatuses.includes(status)) {
+    updateError = 'Les informations du produit sont invalides.';
+  } else {
+    const { error } = await supabase
+      .from('products')
+      .update({ stock, status })
+      .eq('id', productId);
+
+    if (error) {
+      updateError = 'La mise à jour du produit a échoué.';
+    } else {
+      return Astro.redirect('/admin/catalogue?updated=1');
+    }
+  }
+}
+
+const { data: products, error: productsError } = await supabase
+  .from('products')
+  .select('id, name, price, stock, status')
+  .order('name', { ascending: true });
+
+if (productsError) throw new Error(`Impossible de charger le catalogue : ${productsError.message}`);
+
+const formatPrice = (price) => `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(price) || 0)} €`;
+const wasUpdated = Astro.url.searchParams.get('updated') === '1';
+---
+
+<AdminLayout title="Catalogue — Maison Thamani">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">Administration / Inventaire</p>
+      <h1>Catalogue<br /><em>&amp; Stocks.</em></h1>
+      <p class="intro">Gérez les pièces disponibles et leur visibilité en boutique.</p>
+    </div>
+    <div class="header-actions">
+      <span class="product-count">{products?.length ?? 0} produit{(products?.length ?? 0) > 1 ? 's' : ''}</span>
+      <a class="new-product-link" href="/admin/nouveau-produit">+ Nouveau produit</a>
+    </div>
+  </header>
+
+  {wasUpdated && <p class="feedback success" role="status">Le produit a été mis à jour.</p>}
+  {updateError && <p class="feedback error" role="alert">{updateError}</p>}
+
+  <section class="catalogue-section" aria-labelledby="catalogue-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Toutes les pièces</p>
+        <h2 id="catalogue-title">Inventaire actuel</h2>
+      </div>
+    </div>
+
+    <div class="catalogue-table-wrapper">
+      <table class="catalogue-table">
+        <thead>
+          <tr>
+            <th>Produit</th>
+            <th>Prix</th>
+            <th>Stock</th>
+            <th>Visibilité</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {products?.map((product) => (
+            <tr>
+              <td>
+                <span class="product-name">{product.name}</span>
+                <small class="product-id">ID / {product.id}</small>
+              </td>
+              <td class="product-price">{formatPrice(product.price)}</td>
+              <td colspan="3">
+                <form method="POST" class="product-form">
+                  <input type="hidden" name="productId" value={product.id} />
+                  <label>
+                    <span class="sr-only">Stock de {product.name}</span>
+                    <input class="stock-input" type="number" name="stock" min="0" step="1" value={product.stock ?? 0} required />
+                  </label>
+                  <label>
+                    <span class="sr-only">Statut de {product.name}</span>
+                    <select name="status">
+                      {allowedStatuses.map((status) => (
+                        <option value={status} selected={product.status === status}>{status === 'published' ? 'Publié' : 'Brouillon'}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="submit">Sauvegarder</button>
+                </form>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</AdminLayout>
+
+<style>
+  .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding-bottom: 60px; border-bottom: 1px solid #dededb; }
+  .eyebrow { margin: 0 0 18px; color: #898985; font-size: 9px; letter-spacing: .16em; text-transform: uppercase; }
+  h1, h2 { margin: 0; font-family: 'Italiana', serif; font-weight: 400; letter-spacing: -.04em; }
+  h1 { font-size: clamp(3.5rem, 7vw, 6.8rem); line-height: .82; }
+  h1 em { font-style: italic; }
+  h2 { font-size: clamp(2.2rem, 4vw, 3.7rem); line-height: .9; }
+  .intro { margin: 26px 0 0; color: #777773; font-size: 11px; }
+  .header-actions { display: flex; align-items: center; gap: 24px; }
+  .product-count { color: #777773; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
+  .new-product-link { border: 1px solid #171717; border-radius: 2px; background: #171717; color: #f6f6f4; padding: 13px 16px; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; transition: background 180ms ease, color 180ms ease; }
+  .new-product-link:hover { background: transparent; color: #171717; }
+  .feedback { margin: 28px 0 -20px; padding: 14px 16px; border: 1px solid; font-size: 10px; }
+  .feedback.success { border-color: #b7cdb1; color: #4d6849; background: #edf4eb; }
+  .feedback.error { border-color: #d9aaa5; color: #8c332b; background: #f9eeec; }
+  .catalogue-section { margin-top: 68px; }
+  .section-heading { margin-bottom: 24px; }
+  .section-heading .eyebrow { margin-bottom: 12px; }
+  .catalogue-table-wrapper { overflow-x: auto; border-top: 1px solid #171717; }
+  .catalogue-table { width: 100%; min-width: 760px; border-collapse: collapse; text-align: left; font-size: 10px; }
+  th { padding: 18px 12px; color: #898985; font-size: 8px; font-weight: 400; letter-spacing: .12em; text-transform: uppercase; }
+  td { padding: 18px 12px; border-top: 1px solid #dededb; vertical-align: middle; }
+  .product-name { display: block; font-family: 'Italiana', serif; font-size: 1.35rem; }
+  .product-id { display: block; margin-top: 5px; color: #999995; font-size: 8px; }
+  .product-price { white-space: nowrap; }
+  .product-form { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  input, select, button { border: 1px solid #c9c9c5; background: #f6f6f4; color: #171717; font: 9px 'DM Mono', monospace; }
+  .stock-input { width: 74px; padding: 8px; }
+  select { min-width: 108px; padding: 8px; }
+  button { padding: 8px 10px; cursor: pointer; text-transform: uppercase; }
+  button:hover { border-color: #171717; background: #171717; color: #f6f6f4; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  @media (max-width: 720px) {
+    .page-header { align-items: flex-start; flex-direction: column; padding-bottom: 40px; }
+    .header-actions { width: 100%; justify-content: space-between; gap: 12px; }
+    .catalogue-section { margin-top: 48px; }
+  }
+</style>

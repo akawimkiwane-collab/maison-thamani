@@ -1,0 +1,178 @@
+---
+export const prerender = false;
+
+import MainLayout from '../../layouts/MainLayout.astro';
+import { supabase } from '../../lib/supabase.js';
+
+export async function getStaticPaths() {
+  const { data: products } = await supabase
+    .from('products')
+    .select('slug');
+
+  return (products ?? []).map(({ slug }) => ({
+    params: { slug },
+  }));
+}
+
+const { slug } = Astro.params;
+const { data: product } = await supabase
+  .from('products')
+  .select('*')
+  .eq('slug', slug)
+  .single();
+
+const formatPrice = (price: number | string | undefined) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(price) || 0);
+const sizes = ['S', 'M', 'L', 'XL'];
+---
+
+<MainLayout title={product ? `${product.name} — Maison Thamani` : 'Produit introuvable — Maison Thamani'}>
+  {product ? (
+    <main class="product-page">
+      <section class="product-layout">
+        <div class="product-visual-column">
+          {false ? (
+            <div class="product-hero-image" style={`background-image: url('${product.main_image_url}')`} role="img" aria-label={product.name}>
+              <span class="visual-index">01 / 01</span>
+            </div>
+          ) : (
+            <div class="product-hero-image product-hero-fallback" role="img" aria-label={`Visuel ${product.name}`}>
+              <span class="visual-index">01 / 01</span>
+              <span class="fallback-label">[ Visuel Maison Thamani ]</span>
+            </div>
+          )}
+        </div>
+
+        <div class="product-info-column">
+          <div class="product-heading">
+            <p class="breadcrumb">Boutique <span>/</span> {product.category ?? 'Collection'}</p>
+            <span class="signature-label">{product.is_unique_piece ? 'Pièce signature' : 'Nouvelle collection'}</span>
+            <h1>{product.name}</h1>
+            <p class="product-price">{formatPrice(product.price)} €</p>
+          </div>
+
+          <div class="product-description">
+            <p>{product.description_short ?? 'Une silhouette Maison Thamani, pensée dans la continuité d’un savoir-faire précieux et d’une élégance intemporelle.'}</p>
+          </div>
+
+          <div class="purchase-details">
+            <div class="size-heading">
+              <p>Choisir une taille</p>
+              <a href="/shop" class="size-guide">Guide des tailles <span aria-hidden="true">↗</span></a>
+            </div>
+            <div class="size-options" role="group" aria-label="Choisir une taille">
+              {sizes.map((size, index) => (
+                <button type="button" class:list={{ 'size-option': true, 'is-selected': index === 1 }} data-size={size} aria-pressed={index === 1}>{size}</button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              class="add-to-cart-button"
+              data-add-to-cart
+              data-product={JSON.stringify({ id: product.id, name: product.name, price: product.price, main_image_url: product.main_image_url, slug: product.slug })}
+            >
+              Ajouter au panier <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+
+          <div class="reassurance-list" aria-label="Informations de service">
+            <div class="reassurance-item">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5h11v10H3zM14 10h3l4 3v3.5h-7zM6.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM18 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z" /></svg>
+              <span>Livraison soignée</span>
+            </div>
+            <div class="reassurance-item">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M19.2 12A7.2 7.2 0 0 0 6.8 7.4L4 10M4.8 12a7.2 7.2 0 0 0 12.4 4.6L20 14" /></svg>
+              <span>Retours sous 14 jours</span>
+            </div>
+            <div class="reassurance-item">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v10H5zM7 10V7a5 5 0 0 1 10 0v3M9 15h.01M12 15h.01M15 15h.01" /></svg>
+              <span>Paiement sécurisé</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  ) : (
+    <section class="not-found">
+      <p class="breadcrumb">Boutique <span>/</span> Produit introuvable</p>
+      <h1>Cette pièce<br /><em>n’est plus disponible.</em></h1>
+      <a href="/shop" class="return-link">Retourner à la boutique <span aria-hidden="true">↗</span></a>
+    </section>
+  )}
+</MainLayout>
+
+<script>
+  import { addToCart } from '../../lib/cartStore.js';
+
+  const button = document.querySelector('[data-add-to-cart]');
+  const sizeButtons = document.querySelectorAll('[data-size]');
+
+  sizeButtons.forEach((sizeButton) => {
+    sizeButton.addEventListener('click', () => {
+      sizeButtons.forEach((option) => {
+        option.classList.remove('is-selected');
+        option.setAttribute('aria-pressed', 'false');
+      });
+      sizeButton.classList.add('is-selected');
+      sizeButton.setAttribute('aria-pressed', 'true');
+    });
+  });
+
+  button?.addEventListener('click', () => {
+    const productData = button.getAttribute('data-product');
+    if (!productData) return;
+    const product = JSON.parse(productData);
+    const selectedSize = document.querySelector('[data-size].is-selected')?.getAttribute('data-size');
+    addToCart({ ...product, size: selectedSize });
+    window.dispatchEvent(new CustomEvent('cart:open'));
+  });
+</script>
+
+<style>
+  .product-page { min-height: 100vh; padding: 9rem clamp(20px, 5vw, 80px) 7rem; background: #f7f6f2; color: #181716; }
+  .product-layout { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(360px, .88fr); gap: clamp(40px, 8vw, 150px); max-width: 1480px; margin: 0 auto; }
+  .product-visual-column { min-width: 0; }
+  .product-hero-image { position: relative; aspect-ratio: 4 / 5; min-height: 640px; overflow: hidden; background-color: #e3e0d9; background-position: center; background-size: cover; }
+  .product-hero-fallback { display: grid; place-items: center; background: #1e3a8a; color: #fff; }
+  .fallback-label { font: 10px 'DM Mono', monospace; letter-spacing: .12em; text-transform: uppercase; }
+  .visual-index { position: absolute; top: 18px; left: 20px; color: #fff; font: 9px 'DM Mono', monospace; letter-spacing: .08em; text-shadow: 0 1px 5px rgba(0,0,0,.3); }
+  .product-info-column { position: sticky; top: 6rem; align-self: start; padding: 5rem 0 2rem; }
+  .breadcrumb { margin: 0 0 2.5rem; color: #76736c; font: 9px 'DM Mono', monospace; letter-spacing: .13em; text-transform: uppercase; }
+  .breadcrumb span { margin: 0 5px; color: #b0ada5; }
+  .signature-label { display: inline-block; margin-bottom: 1.5rem; border-bottom: 1px solid #aaa69e; padding-bottom: 7px; color: #76736c; font: 9px 'DM Mono', monospace; letter-spacing: .12em; text-transform: uppercase; }
+  .product-heading h1 { max-width: 620px; margin: 0; font: 400 clamp(3.4rem, 6vw, 7.5rem)/.82 'Italiana', serif; letter-spacing: -.055em; }
+  .product-price { margin: 2rem 0 0; font: 11px 'DM Mono', monospace; letter-spacing: .1em; }
+  .product-description { max-width: 390px; margin: 4rem 0 3.5rem; border-top: 1px solid #d6d3cc; padding-top: 1.5rem; }
+  .product-description p { margin: 0; color: #625e56; font: 12px/1.8 'DM Mono', monospace; }
+  .purchase-details { max-width: 480px; }
+  .size-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .size-heading p, .size-guide { margin: 0; color: #76736c; font: 9px 'DM Mono', monospace; letter-spacing: .1em; text-transform: uppercase; }
+  .size-guide { border-bottom: 1px solid #a7a39b; padding-bottom: 4px; }
+  .size-guide span { margin-left: 4px; font-size: 12px; }
+  .size-options { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .size-option { border: 1px solid #d0cdc5; background: transparent; padding: 14px 8px; color: #625e56; cursor: pointer; font: 10px 'DM Mono', monospace; transition: background 180ms ease, border-color 180ms ease, color 180ms ease; }
+  .size-option:hover, .size-option.is-selected { border-color: #181716; background: #181716; color: #fff; }
+  .add-to-cart-button { width: 100%; margin-top: 24px; border: 1px solid #181716; background: #181716; color: #fff; padding: 20px; cursor: pointer; font: 10px 'DM Mono', monospace; letter-spacing: .13em; text-transform: uppercase; transition: background 180ms ease, color 180ms ease; }
+  .add-to-cart-button span { margin-left: 8px; font-size: 14px; }
+  .add-to-cart-button:hover { background: transparent; color: #181716; }
+  .reassurance-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 4.5rem; border-top: 1px solid #d6d3cc; padding-top: 1.5rem; }
+  .reassurance-item { display: flex; align-items: center; gap: 7px; color: #76736c; font: 8px/1.3 'DM Mono', monospace; text-transform: uppercase; }
+  .reassurance-item svg { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.2; }
+  .not-found { min-height: 75vh; display: flex; flex-direction: column; justify-content: center; padding: 10rem clamp(20px, 8vw, 140px); background: #f7f6f2; color: #181716; }
+  .not-found h1 { margin: 0; font: 400 clamp(3.5rem, 8vw, 8rem)/.82 'Italiana', serif; letter-spacing: -.06em; }
+  .not-found h1 em { font-style: italic; }
+  .return-link { width: fit-content; margin-top: 3rem; border-bottom: 1px solid #181716; padding-bottom: 8px; font: 10px 'DM Mono', monospace; letter-spacing: .1em; text-transform: uppercase; }
+  @media (max-width: 900px) {
+    .product-page { padding-top: 6rem; }
+    .product-layout { grid-template-columns: 1fr; gap: 2rem; }
+    .product-hero-image { min-height: auto; }
+    .product-info-column { position: static; padding: 2rem 0 0; }
+    .product-heading h1 { font-size: clamp(3.6rem, 13vw, 7rem); }
+  }
+  @media (max-width: 520px) {
+    .product-page { padding-right: 16px; padding-left: 16px; }
+    .product-description { margin-top: 3rem; }
+    .reassurance-list { grid-template-columns: 1fr; gap: 12px; }
+    .not-found { padding-right: 20px; padding-left: 20px; }
+  }
+</style>

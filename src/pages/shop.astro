@@ -1,0 +1,138 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+import { supabase } from '../lib/supabase.js';
+
+const { data: products, error } = await supabase
+  .from('products')
+  .select('*')
+  .eq('status', 'published');
+
+if (error) console.error('Erreur Supabase :', error);
+
+const formatPrice = (price) => `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(price) || 0)} €`;
+
+const categories = [
+  { name: 'Par-dessus', href: '/shop?category=Par-dessus', image: '/images/look-01.png', className: 'category-large' },
+  { name: 'Robes', href: '/shop?category=Robes', image: '/images/look-02.png', className: '' },
+  { name: 'Accessoire', href: '/shop?category=Accessoire', image: '/images/accessoire.png', className: '' },
+];
+---
+
+<MainLayout title="Boutique — Maison Thamani">
+  <main class="shop-page">
+    <header class="shop-intro">
+      <p class="eyebrow">Maison Thamani / Collection</p>
+      <h1>La galerie<br /><em>des silhouettes.</em></h1>
+      <p class="intro-copy">Des pièces pensées comme des objets d’art, façonnées avec patience et destinées à durer.</p>
+    </header>
+
+    <section class="category-grid" aria-label="Catégories principales">
+      {categories.map((category) => (
+        <a class={`category-card ${category.className}`} href={category.href}>
+          <div class="category-image category-image-fallback">
+            <div class="category-content">
+              <span class="category-fallback-label">[ Visuel Maison Thamani ]</span>
+              <h2>{category.name}</h2>
+              <span>Découvrir <b aria-hidden="true">↗</b></span>
+            </div>
+          </div>
+        </a>
+      ))}
+    </section>
+
+    <section class="gallery-section" aria-labelledby="gallery-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Édition actuelle</p>
+          <h2 id="gallery-title">Les nouveautés.</h2>
+        </div>
+        <span class="product-count">{products?.length ?? 0} pièce{(products?.length ?? 0) > 1 ? 's' : ''}</span>
+      </div>
+
+      {products && products.length > 0 ? (
+        <div class="product-grid">
+          {products.map((product, index) => (
+            <article class="product-card">
+              <a href={`/product/${product.slug}`} class="product-link">
+                {false ? (
+                  <div class="product-image" style={`background-image: url('${product.main_image_url}')`}>
+                    <span class="product-number">{String(index + 1).padStart(2, '0')}</span>
+                  </div>
+                ) : (
+                  <div class="product-image product-image-fallback">
+                    <span class="product-number">{String(index + 1).padStart(2, '0')}</span>
+                    <span class="fallback-label">[ Visuel Maison Thamani ]</span>
+                  </div>
+                )}
+                <div class="product-meta">
+                  <div>
+                    <h3>{product.name}</h3>
+                    <p>{product.category || (product.is_unique_piece ? 'Pièce Unique' : 'Collection')}</p>
+                  </div>
+                  <strong>{formatPrice(product.price)}</strong>
+                </div>
+              </a>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p class="empty-state">Aucune pièce disponible pour le moment.</p>
+      )}
+    </section>
+  </main>
+</MainLayout>
+
+<style>
+  .shop-page { padding: 9rem clamp(20px, 6vw, 96px) 7rem; background: #f7f6f2; color: #181716; }
+  .shop-intro { max-width: 760px; padding: 4rem 0 7rem; }
+  .eyebrow { margin: 0 0 1.25rem; color: #76736c; font: 10px 'DM Mono', monospace; letter-spacing: .16em; text-transform: uppercase; }
+  h1, h2, h3 { font-weight: 400; }
+  h1 { margin: 0; font: 400 clamp(4rem, 9vw, 9rem)/.82 'Italiana', serif; letter-spacing: -.06em; }
+  h1 em { font-style: italic; }
+  .intro-copy { max-width: 330px; margin: 2.25rem 0 0; color: #76736c; font: 12px/1.7 'DM Mono', monospace; }
+  .category-grid { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 1px; background: #d6d3cc; }
+  .category-card { min-height: 480px; overflow: hidden; background: #1e3a8a; }
+  .category-image { width: 100%; height: 100%; min-height: 480px; background-color: #1e3a8a; background-position: center; background-size: cover; transition: transform 700ms cubic-bezier(.2,.7,.2,1); }
+  .category-image-fallback { display: flex; align-items: flex-end; background: #1e3a8a; }
+  .category-card:hover .category-image { transform: scale(1.035); }
+  .category-content { height: 100%; min-height: 480px; padding: 30px; display: flex; flex-direction: column; justify-content: flex-end; color: #fff; }
+  .category-content h2 { margin: 0 0 14px; font: 400 clamp(2.3rem, 4vw, 4.6rem)/.9 'Italiana', serif; letter-spacing: -.04em; }
+  .category-content span { font: 9px 'DM Mono', monospace; letter-spacing: .12em; text-transform: uppercase; }
+  .category-content .category-fallback-label { margin-bottom: auto; color: rgba(255,255,255,.72); font-size: 8px; }
+  .category-content b { margin-left: 5px; font-size: 14px; font-weight: 400; }
+  .gallery-section { padding-top: 10rem; }
+  .section-heading { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 2.25rem; padding-bottom: 1.5rem; border-bottom: 1px solid #d6d3cc; }
+  .section-heading .eyebrow { margin-bottom: .75rem; }
+  .section-heading h2 { margin: 0; font: 400 clamp(2.8rem, 5vw, 5.2rem)/.9 'Italiana', serif; letter-spacing: -.05em; }
+  .product-count { color: #76736c; font: 9px 'DM Mono', monospace; letter-spacing: .1em; text-transform: uppercase; }
+  .product-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(2.5rem, 5vw, 6.5rem) 1.5rem; }
+  .product-card { min-width: 0; }
+  .product-link { display: block; }
+  .product-image { position: relative; aspect-ratio: 4 / 5; overflow: hidden; background-color: #e6e3dc; background-position: center; background-size: cover; transition: transform 500ms cubic-bezier(.2,.7,.2,1), filter 500ms ease; }
+  .product-link:hover .product-image { transform: translateY(-5px); filter: contrast(1.04); }
+  .product-image-fallback { display: grid; place-items: center; background: #1e3a8a; color: #fff; }
+  .fallback-label { font: 10px 'DM Mono', monospace; letter-spacing: .12em; text-transform: uppercase; }
+  .product-number { position: absolute; top: 15px; left: 15px; color: #fff; font: 9px 'DM Mono', monospace; letter-spacing: .08em; text-shadow: 0 1px 5px rgba(0,0,0,.3); }
+  .product-image-fallback .product-number { text-shadow: none; }
+  .product-meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-top: 17px; border-top: 1px solid #d6d3cc; }
+  .product-meta h3 { margin: 0; font: 400 clamp(1.35rem, 2vw, 1.8rem)/1 'Italiana', serif; letter-spacing: -.02em; }
+  .product-meta p { margin: 8px 0 0; color: #76736c; font: 9px 'DM Mono', monospace; letter-spacing: .1em; text-transform: uppercase; }
+  .product-meta strong { flex: 0 0 auto; padding-top: 4px; font: 10px 'DM Mono', monospace; font-weight: 400; }
+  .empty-state { padding: 3rem 0; border-top: 1px solid #d6d3cc; color: #76736c; font: 10px 'DM Mono', monospace; }
+  @media (max-width: 800px) {
+    .shop-page { padding-top: 6rem; }
+    .shop-intro { padding: 3rem 0 5rem; }
+    .category-grid { grid-template-columns: 1fr 1fr; }
+    .category-card:first-child { grid-column: 1 / -1; }
+    .category-card, .category-image, .category-content { min-height: 360px; }
+    .gallery-section { padding-top: 6rem; }
+    .product-grid { grid-template-columns: 1fr 1fr; gap: 3rem 1rem; }
+  }
+  @media (max-width: 500px) {
+    .shop-page { padding-right: 16px; padding-left: 16px; }
+    .category-grid, .product-grid { grid-template-columns: 1fr; }
+    .category-card:first-child { grid-column: auto; }
+    .category-card, .category-image, .category-content { min-height: 420px; }
+    .section-heading { align-items: flex-start; flex-direction: column; gap: 1rem; }
+  }
+</style>

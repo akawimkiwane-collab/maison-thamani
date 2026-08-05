@@ -1,0 +1,116 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+---
+
+<MainLayout title="Paiement — Maison Thamani">
+  <main class="checkout-page">
+      
+      <!-- Section Formulaire -->
+      <section class="checkout-shell" id="checkout-section">
+        <div class="checkout-heading"><p class="checkout-eyebrow">Maison Thamani / Commande</p><h1>Finaliser<br /><em>votre commande.</em></h1></div>
+        
+        <p class="checkout-error" id="error-message" style="display: none;"></p>
+        
+        <form id="checkout-form" class="checkout-form">
+          <label>Nom complet<input required type="text" name="fullName" autocomplete="name" /></label>
+          <label>Email<input required type="email" name="email" autocomplete="email" /></label>
+          <label>Téléphone<input required type="tel" name="phone" autocomplete="tel" /></label>
+          <label>Pays<input required type="text" name="country" autocomplete="country-name" value="Comores" /></label>
+          <label>Ville<input required type="text" name="city" autocomplete="address-level2" /></label>
+          
+          <label>Mode de livraison
+            <select required name="shippingMethod">
+              <option value="1">Click & collect — Moroni</option>
+              <option value="2">Livraison — Comores</option>
+              <option value="3">Livraison — France</option>
+            </select>
+          </label>
+          
+          <label>Mode de paiement
+            <select required name="paymentMethod">
+             <option value="1">MVola — paiement manuel</option>
+             <option value="2">Carte bancaire</option>
+            </select>
+          </label>
+          
+          <div class="checkout-summary"><span>Total</span><strong data-cart-total>0 €</strong></div>
+          <button type="submit" class="checkout-submit" id="submit-btn">Confirmer la commande</button>
+        </form>
+      </section>
+
+      <!-- Section Succès (Cachée par défaut) -->
+      <section class="checkout-message" id="success-section" style="display: none;">
+        <p class="checkout-eyebrow">Commande enregistrée</p>
+        <h1>Merci pour votre commande.</h1>
+        <p>Votre numéro de commande est <strong id="order-number-display"></strong>.</p>
+        <p>Votre demande est en attente de confirmation du paiement et de la livraison.</p>
+        <a href="/" class="checkout-link">Retour à la boutique</a>
+      </section>
+
+  </main>
+</MainLayout>
+
+<script>
+  import { cartItems, clearCart } from '../lib/cartStore.js';
+
+  const form = document.querySelector<HTMLFormElement>('#checkout-form');
+  const cartTotal = document.querySelector<HTMLElement>('[data-cart-total]');
+  const errorMsg = document.querySelector<HTMLElement>('#error-message');
+  const submitBtn = document.querySelector<HTMLButtonElement>('#submit-btn');
+  const checkoutSection = document.querySelector<HTMLElement>('#checkout-section');
+  const successSection = document.querySelector<HTMLElement>('#success-section');
+  const orderNumberDisplay = document.querySelector<HTMLElement>('#order-number-display');
+
+  const formatPrice = (price: number) => `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(price)} €`;
+
+  cartItems.subscribe((items) => {
+    const total = items.reduce((sum : number, item : any) => sum + (Number(item.price) * Number(item.quantity || 1)), 0);
+    if (cartTotal) cartTotal.textContent = formatPrice(total);
+  });
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!submitBtn || !errorMsg || !checkoutSection || !successSection || !orderNumberDisplay) return;
+
+    errorMsg.style.display = 'none';
+    submitBtn.textContent = 'Traitement en cours...';
+    submitBtn.disabled = true;
+
+    try {
+      const cart = cartItems.get().map((item : any) => ({
+        productId: item.id,
+        quantity: Number(item.quantity || 1),
+      }));
+
+      if (!cart.length) throw new Error('Votre panier est vide.');
+
+      const formData = new FormData(form);
+      const customer = Object.fromEntries(formData.entries());
+      const response = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customer, cart }),
+      });
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Impossible de finaliser la commande.');
+      }
+
+      clearCart();
+      checkoutSection.style.display = 'none';
+      successSection.style.display = 'block';
+      orderNumberDisplay.textContent = result.orderNumber;
+    } catch (error) {
+      errorMsg.textContent = error instanceof Error ? error.message : 'Une erreur est survenue lors de la commande.';
+      errorMsg.style.display = 'block';
+    } finally {
+      submitBtn.textContent = 'Confirmer la commande';
+      submitBtn.disabled = false;
+    }
+  });
+</script>
+
+<style>
+  .checkout-page{min-height:calc(100vh - 84px);padding:12vh 8vw;background:#f7f6f2;color:#181716;font-family:'DM Sans',sans-serif}.checkout-shell{max-width:960px;margin:0 auto}.checkout-heading{margin-bottom:64px}.checkout-eyebrow{font:10px 'DM Mono',monospace;letter-spacing:.16em;text-transform:uppercase;color:#76736c}.checkout-heading h1,.checkout-message h1{font:normal clamp(3.5rem,7vw,7rem) 'Italiana',serif;line-height:.9;letter-spacing:-.05em;margin:28px 0 0}.checkout-heading h1 em{font-style:italic}.checkout-form{max-width:620px;display:grid;grid-template-columns:1fr 1fr;gap:30px 24px}.checkout-form label{display:flex;flex-direction:column;gap:10px;font:10px 'DM Mono',monospace;letter-spacing:.08em;text-transform:uppercase}.checkout-form input,.checkout-form select{border:0;border-bottom:1px solid #c8c4bb;background:transparent;padding:12px 0;color:#181716;font:14px 'DM Sans',sans-serif;outline:0}.checkout-form input:focus,.checkout-form select:focus{border-color:#181716}.checkout-form label:nth-child(1){grid-column:span 2}.checkout-summary{grid-column:span 2;display:flex;justify-content:space-between;border-top:1px solid #d9d6ce;padding-top:22px;font:11px 'DM Mono',monospace;text-transform:uppercase}.checkout-submit{grid-column:span 2;border:1px solid #181716;background:#181716;color:#fff;padding:18px;font:11px 'DM Mono',monospace;letter-spacing:.12em;text-transform:uppercase;cursor:pointer}.checkout-submit:disabled{opacity:0.5;cursor:not-allowed}.checkout-error{border:1px solid #d9aaa5;color:#8c332b;padding:16px;font-size:13px;margin-bottom:24px}.checkout-message{max-width:620px;margin:0 auto;padding-top:10vh}.checkout-message h1{margin-bottom:36px}.checkout-message p:not(.checkout-eyebrow){max-width:420px;color:#625e56;line-height:1.7}.checkout-link{display:inline-block;margin-top:32px;border-bottom:1px solid #181716;padding-bottom:8px;font:11px 'DM Mono',monospace;text-transform:uppercase}@media(max-width:700px){.checkout-page{padding:80px 7vw}.checkout-form{grid-template-columns:1fr}.checkout-form label:nth-child(1),.checkout-summary,.checkout-submit{grid-column:span 1}.checkout-heading h1,.checkout-message h1{font-size:4rem}}
+</style>
