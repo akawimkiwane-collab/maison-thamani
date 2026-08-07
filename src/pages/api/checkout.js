@@ -4,6 +4,7 @@ export const prerender = false;
 
 const supabaseUrl = import.meta.env.SUPABASE_URL ?? import.meta.env.PUBLIC_SUPABASE_URL;
 const supabaseServiceKey = import.meta.env.SUPABASE_SERVICE_KEY;
+const MVOLA_BASE_URL = 'https://pre-api.mvola.mg';
 
 const getSupabase = () => {
   if (!supabaseUrl || !supabaseServiceKey) return null;
@@ -20,7 +21,6 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 class StockError extends Error {
   constructor(productName) {
     super(`Stock insuffisant pour ${productName}`);
-    this.productName = productName;
   }
 }
 
@@ -42,12 +42,9 @@ const getPaymentMethod = (payload) => {
   return null;
 };
 
-const createSumUpCheckout = async ({ orderId, orderNumber, total, request }) => {
+const createSumUpCheckout = async ({ orderId, total, request }) => {
   const apiKey = import.meta.env.SUMUP_API_KEY;
-  const merchantCode = import.meta.env.SUMUP_MERCHANT_CODE;
-  if (!apiKey || !merchantCode) {
-    throw new PaymentError('La configuration SumUp est incomplète.');
-  }
+  if (!apiKey) throw new PaymentError('La clé SumUp est absente.');
 
   const siteUrl = import.meta.env.PUBLIC_SITE_URL ?? new URL(request.url).origin;
   const response = await fetch('https://api.sumup.com/v0.1/checkouts', {
@@ -57,12 +54,13 @@ const createSumUpCheckout = async ({ orderId, orderNumber, total, request }) => 
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      checkout_reference: String(orderId),
       amount: Number(total.toFixed(2)),
       currency: 'EUR',
-      merchant_code: merchantCode,
-      description: `Commande ${orderNumber}`,
-      return_url: `${siteUrl}/success?order=${encodeURIComponent(orderNumber)}`,
+      checkout_reference: String(orderId),
+      return_url: `${siteUrl}/success?order=${encodeURIComponent(orderId)}`,
+      ...(import.meta.env.SUMUP_MERCHANT_CODE
+        ? { merchant_code: import.meta.env.SUMUP_MERCHANT_CODE }
+        : {}),
       hosted_checkout: { enabled: true },
     }),
   });
@@ -70,30 +68,28 @@ const createSumUpCheckout = async ({ orderId, orderNumber, total, request }) => 
   const data = await readJsonResponse(response);
   if (!response.ok) {
     console.error('SumUp API error:', data);
-    throw new PaymentError('La création du paiement par carte a échoué.');
+    throw new PaymentError('La création du paiement SumUp a échoué.');
   }
 
   const paymentUrl = data.checkout_url ?? data.hosted_checkout?.url ?? data.redirect_url;
   if (!paymentUrl) throw new PaymentError('SumUp n’a pas retourné de lien de paiement.');
-  return { paymentUrl };
+  return paymentUrl;
 };
 
-const createMvolaPayment = async ({ orderId, orderNumber, total, customer, request }) => {
+const createMvolaPayment = async ({ orderId, total, customer }) => {
   const consumerKey = import.meta.env.MVOLA_CONSUMER_KEY;
   const consumerSecret = import.meta.env.MVOLA_CONSUMER_SECRET;
-  const tokenUrl = import.meta.env.MVOLA_TOKEN_URL;
-  const paymentUrl = import.meta.env.MVOLA_PAYMENT_URL;
   const merchantNumber = import.meta.env.MVOLA_MERCHANT_NUMBER;
 
-  if (!consumerKey || !consumerSecret || !tokenUrl || !paymentUrl || !merchantNumber) {
+  if (!consumerKey || !consumerSecret || !merchantNumber) {
     throw new PaymentError('La configuration MVola est incomplète.');
   }
 
-  const basicCredentials = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
-  const tokenResponse = await fetch(tokenUrl, {
+  const credentials = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
+  const tokenResponse = await fetch(`${MVOLA_BASE_URL}/token`, {
     method: 'POST',
     headers: {
-      Authorization: `Basic ${basicCredentials}`,
+      Authorization: `Basic ${credentials}`,
       'Content-Type': 'application/x-www-form-urlencoded',
       Accept: 'application/json',
     },
@@ -106,30 +102,27 @@ const createMvolaPayment = async ({ orderId, orderNumber, total, customer, reque
     throw new PaymentError('L’authentification MVola a échoué.');
   }
 
-  const siteUrl = import.meta.env.PUBLIC_SITE_URL ?? new URL(request.url).origin;
-  const paymentResponse = await fetch(paymentUrl, {
+  const transactionResponse = await fetch(`${MVOLA_BASE_URL}/mvola/mm/transactions/type/merchantpay/1.0.0/`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${tokenData.access_token}`,
+      Version: '1.0',
+      'X-CorrelationID': String(orderId),
+      UserLanguage: 'FR',
+      UserAccountIdentifier: `msisdn;${merchantNumber}`,
+      partnerName: 'Maison Thamani',
       'Content-Type': 'application/json',
-      Accept: 'application/json',
-      ...(import.meta.env.MVOLA_CALLBACK_URL
-        ? { 'X-Callback-URL': import.meta.env.MVOLA_CALLBACK_URL }
-        : {}),
     },
     body: JSON.stringify({
-      amount: Number(total.toFixed(2)),
-      currency: 'EUR',
-      externalTransactionId: String(orderId),
-      merchantMsisdn: merchantNumber,
+      amount: Number(total.toFixed(2)).toString(),
+      currency: 'KMF',
+      descriptionText: 'Achat Maison Thamani',
       customerMsisdn: customer.phone,
-      description: `Commande ${orderNumber}`,
-      returnUrl: `${siteUrl}/success?order=${encodeURIComponent(orderNumber)}`,
     }),
   });
-  const paymentData = await readJsonResponse(paymentResponse);
+  const paymentData = await readJsonResponse(transactionResponse);
 
-  if (!paymentResponse.ok) {
+  if (!transactionResponse.ok) {
     console.error('MVola payment error:', paymentData);
     throw new PaymentError('L’initiation du paiement MVola a échoué.');
   }
@@ -209,10 +202,9 @@ export async function POST({ request }) {
     });
 
     for (const { product, quantity } of pricedItems) {
-      const nextStock = Number(product.stock) - quantity;
       const { data: updatedProduct, error: stockError } = await supabase
         .from('products')
-        .update({ stock: nextStock })
+        .update({ stock: Number(product.stock) - quantity })
         .eq('id', product.id)
         .gte('stock', quantity)
         .select('id')
@@ -255,16 +247,24 @@ export async function POST({ request }) {
     const { error: orderItemsError } = await supabase.from('order_items').insert(orderItems);
     if (orderItemsError) throw orderItemsError;
 
-    const payment = paymentMethod === 'sumup'
-      ? await createSumUpCheckout({ orderId: order.id, orderNumber, total: subtotal, request })
-      : await createMvolaPayment({ orderId: order.id, orderNumber, total: subtotal, customer, request });
+    if (paymentMethod === 'sumup') {
+      const paymentUrl = await createSumUpCheckout({ orderId: order.id, total: subtotal, request });
+      return new Response(JSON.stringify({ success: true, paymentUrl }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
 
-    return json({ success: true, orderNumber, paymentMethod, ...payment });
+    const mvolaPayment = await createMvolaPayment({ orderId: order.id, total: subtotal, customer });
+    return new Response(JSON.stringify({ success: true, ...mvolaPayment }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
   } catch (error) {
     await rollback();
     if (error instanceof StockError) return json({ success: false, message: error.message }, 409);
     if (error?.message === 'PRODUCT_UNAVAILABLE') return json({ success: false, message: 'Une pièce du panier n’est plus disponible.' }, 409);
-    if (error instanceof PaymentError) return json({ success: false, message: error.message }, 502);
+    if (error instanceof PaymentError) return json({ success: false, message: error.message }, 500);
     console.error('Checkout API error:', error);
     return json({ success: false, message: 'Impossible de finaliser la commande.' }, 500);
   }
@@ -273,47 +273,4 @@ export async function POST({ request }) {
 export async function ALL({ request }) {
   if (request.method !== 'POST') return json({ success: false, message: 'Méthode non autorisée.' }, 405);
   return POST({ request });
-}
-// À l'intérieur de ta fonction de traitement dans src/pages/api/checkout.js
-
-// ... [Ton code existant : Création de la commande et décrémentation des stocks] ...
-
-if (paymentMethod === 'sumup') {
-  try {
-    // 1. On demande à SumUp de créer une session de paiement
-    const sumupResponse = await fetch('https://api.sumup.com/v0.1/checkouts', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${import.meta.env.SUMUP_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        amount: totalAmount, // Le montant total calculé de ton panier
-        currency: "EUR",
-        checkout_reference: orderId, // L'ID généré par Supabase pour cette commande
-        description: "Boutique en ligne Maison Thamani",
-        return_url: "https://maison-thamani.vercel.app/success" // La page de remerciement
-      })
-    });
-
-    const sumupData = await sumupResponse.json();
-
-    if (!sumupResponse.ok) {
-      throw new Error("Erreur lors de la création du lien SumUp");
-    }
-
-    // 2. On renvoie le lien magique au frontend
-    return new Response(JSON.stringify({ 
-      success: true, 
-      paymentUrl: sumupData.checkout_url 
-    }), { status: 200 });
-
-  } catch (error) {
-    // 3. EN CAS D'ERREUR : Rollback ! 
-    // ... [Insère ici ton code Supabase pour annuler la commande et remettre le stock à +1] ...
-    
-    return new Response(JSON.stringify({ 
-      error: "Le service de paiement est indisponible. Votre commande a été annulée." 
-    }), { status: 500 });
-  }
 }

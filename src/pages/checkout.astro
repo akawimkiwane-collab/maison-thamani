@@ -54,59 +54,51 @@ import MainLayout from '../layouts/MainLayout.astro';
   import { cartItems, clearCart } from '../lib/cartStore.js';
 
   const form = document.querySelector<HTMLFormElement>('#checkout-form');
-  const cartTotal = document.querySelector<HTMLElement>('[data-cart-total]');
-  const errorMsg = document.querySelector<HTMLElement>('#error-message');
-  const submitBtn = document.querySelector<HTMLButtonElement>('#submit-btn');
-  const checkoutSection = document.querySelector<HTMLElement>('#checkout-section');
-  const successSection = document.querySelector<HTMLElement>('#success-section');
-  const orderNumberDisplay = document.querySelector<HTMLElement>('#order-number-display');
-
-  const formatPrice = (price: number) => `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(price)} €`;
-
-  cartItems.subscribe((items) => {
-    const total = items.reduce((sum : number, item : any) => sum + (Number(item.price) * Number(item.quantity || 1)), 0);
-    if (cartTotal) cartTotal.textContent = formatPrice(total);
-  });
+  const submitButton = document.querySelector<HTMLButtonElement>('#submit-btn');
 
   form?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (!submitBtn || !errorMsg || !checkoutSection || !successSection || !orderNumberDisplay) return;
 
-    errorMsg.style.display = 'none';
-    submitBtn.textContent = 'Traitement en cours...';
-    submitBtn.disabled = true;
+    if (!submitButton) return;
+
+    submitButton.disabled = true;
+    submitButton.textContent = 'Redirection en cours...';
 
     try {
-      const cart = cartItems.get().map((item : any) => ({
+      const cart = cartItems.get().map((item: { id: string | number; quantity?: number | string }) => ({
         productId: item.id,
         quantity: Number(item.quantity || 1),
       }));
 
-      if (!cart.length) throw new Error('Votre panier est vide.');
-
       const formData = new FormData(form);
       const customer = Object.fromEntries(formData.entries());
+
       const response = await fetch('/api/checkout', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({ customer, cart }),
       });
-      const result = await response.json();
 
-      if (!response.ok || !result.success) {
-        throw new Error(result.error || 'Impossible de finaliser la commande.');
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || data.message || 'Une erreur est survenue.');
       }
 
       clearCart();
-      checkoutSection.style.display = 'none';
-      successSection.style.display = 'block';
-      orderNumberDisplay.textContent = result.orderNumber;
+
+      if (data.paymentUrl) {
+        window.location.href = data.paymentUrl;
+      } else {
+        window.location.href = '/success';
+      }
     } catch (error) {
-      errorMsg.textContent = error instanceof Error ? error.message : 'Une erreur est survenue lors de la commande.';
-      errorMsg.style.display = 'block';
-    } finally {
-      submitBtn.textContent = 'Confirmer la commande';
-      submitBtn.disabled = false;
+      alert(error instanceof Error ? error.message : 'Une erreur est survenue.');
+
+      submitButton.disabled = false;
+      submitButton.textContent = 'CONFIRMER LA COMMANDE';
     }
   });
 </script>
